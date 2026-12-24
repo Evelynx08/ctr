@@ -1,0 +1,318 @@
+'use strict';
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const lee = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const pon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { avisa('Este navegador no guarda datos') } };
+
+// ---------- Datos y cola ----------
+// Lo que se ve es la última copia de GitHub más los cambios en cola. La cola guarda operaciones y no
+// el estado entero: así, si el PC y el móvil escriben a la vez, cada uno solo pisa lo que tocó.
+let cfg = lee('ctr.cfg', null), copia = lee('ctr.copia', null), cola = lee('ctr.cola', []);
+let E, T, ID;
+const VACIO = { hechas: {}, fuera: {}, met: {}, ed: {}, extra: {} };
+function aplica(base, ops) {
+  const e = structuredClone({ ...VACIO, ...base });
+  for (const { k, id, v } of ops) v == null ? delete e[k][id] : e[k][id] = v;
+  return e;
+}
+function monta() {
+  E = aplica(copia.estado, cola);
+  const propias = Object.entries(E.extra).map(([id, x]) => ({ id, ph: 'mias', c: x.n, n: x.n, ch: [x.ch], a: x.a, b: x.a, mia: true }));
+  T = [...copia.plan.tareas, ...propias].map(t => {
+    const a = E.ed[t.id]?.a;
+    return { dep: [], ...t, a0: t.a, a: a || t.a, b: a || t.b };
+  });
+  ID = Object.fromEntries(T.map(t => [t.id, t]));
+}
+function cambia(...ops) {
+  cola.push(...ops); pon('ctr.cola', cola); monta(); pinta(); programa();
+}
+
+// ---------- GitHub ----------
+let temporizador, subiendo = false, red = 'va';
+class Fallo extends Error { constructor(estado) { super(estado); this.estado = estado } }
+async function api(archivo, opciones = {}) {
+  const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${archivo}`, {
+    ...opciones, cache: 'no-store',
+    // Con mala cobertura una petición puede no terminar nunca, y con ella se pararía toda la sincronización.
+    signal: AbortSignal.timeout(15000),
+    headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' },
+  });
+  if (!r.ok) throw new Fallo(r.status);
+  return r.json();
+}
+async function baja(archivo) {
+  const j = await api(archivo);
+  const bytes = Uint8Array.from(atob(j.content.replace(/\s/g, '')), c => c.charCodeAt(0));
+  return { sha: j.sha, datos: JSON.parse(new TextDecoder().decode(bytes)) };
+}
+const base64 = o => { let s = ''; for (const b of new TextEncoder().encode(JSON.stringify(o, null, 1) + '\n')) s += String.fromCharCode(b); return btoa(s) };
+const programa = () => { estadoRed('va'); clearTimeout(temporizador); temporizador = setTimeout(sincroniza, 1200) };
+
+async function sincroniza() {
+  if (!cfg || subiendo) return;
+  subiendo = true; clearTimeout(temporizador); estadoRed('va');
+  try {
+    const plan = (await baja('plan.json')).datos;
+    for (let intento = 0; ; intento++) {
+      const { sha, datos } = await baja('estado.json'), n = cola.length;
+      const estado = aplica(datos, cola.slice(0, n));
+      if (n) {
+        try {
+          await api('estado.json', { method: 'PUT', body: JSON.stringify({ message: 'Actualiza el estado desde el centro de control', content: base64(estado), sha }) });
+        } catch (e) {
+          // 409: otro dispositivo escribió entre la lectura y la escritura; se relee y se repite.
+          if (e.estado === 409 && intento < 4) continue;
+          throw e;
+        }
+      }
+      copia = { plan, estado }; cola = cola.slice(n);
+      pon('ctr.copia', copia); pon('ctr.cola', cola);
+      if (!cola.length) break;
+    }
+    monta(); estadoRed('bien');
+    // Repintar con un campo activo borraría lo que se está escribiendo.
+    if (!document.activeElement?.matches('main input')) pinta();
+  } catch (e) {
+    estadoRed(e instanceof Fallo ? e.estado : 'sinred');
+    if (!copia) throw e;
+  } finally { subiendo = false }
+}
+const MOTIVO = { 401: 'Token caducado', 403: 'Sin permiso', 404: 'Repo no encontrado', sinred: 'Sin conexión' };
+function estadoRed(s) {
+  red = s; const b = $('#red'), mal = s !== 'bien' && s !== 'va';
+  b.className = 'red' + (mal ? ' mal' : s === 'va' ? ' va' : '');
+  b.textContent = mal ? MOTIVO[s] ?? `Error ${s}` : '';
+  b.ariaLabel = mal ? `${b.textContent}. ${cola.length} cambios sin subir` : s === 'va' ? 'Sincronizando' : 'Sincronizado';
+}
+
+// ---------- Fechas: días enteros en UTC, para que el cambio de hora no mueva nada ----------
+const dn = s => Date.parse(s + 'T00:00:00Z') / 864e5, iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const hoy = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 };
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const corta = n => { const d = new Date(n * 864e5); return `${d.getUTCDate()} ${MES[d.getUTCMonth()]}` };
+const T0 = n => n ? `T${n < 0 ? '−' : '+'}${Math.abs(n)}` : 'T0';
+function cuando(t) {
+  if (t.t) return T0(t.t[0]);
+  if (!t.a) return '';
+  if (t.a !== t.b) return dn(t.a) <= hoy() && hoy() <= dn(t.b) ? 'A diario' : `${corta(dn(t.a))} – ${corta(dn(t.b))}`;
+  const n = dn(t.a), d = n - hoy();
+  return d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : d === -1 ? 'Ayer' : d > 1 && d < 7 ? `${DS[new Date(n * 864e5).getUTCDay()]} ${new Date(n * 864e5).getUTCDate()}` : corta(n);
+}
+
+// ---------- Estado de cada tarea ----------
+const NOM = { hecha: 'Hecha', fuera: 'Descartada', revisar: 'Por revisar', borrador: 'En borrador', bloqueada: 'Bloqueada', pendiente: 'Pendiente' };
+const hecha = t => !!E.hechas[t.id];
+const faltan = t => t.dep.filter(d => ID[d] && !E.hechas[d] && !E.fuera[d]);
+const est = t => hecha(t) ? 'hecha' : E.fuera[t.id] ? 'fuera' : t.a && dn(t.b) < hoy() ? 'revisar' : t.dr ? 'borrador' : faltan(t).length ? 'bloqueada' : 'pendiente';
+const abierta = t => !hecha(t) && !E.fuera[t.id];
+const orden = (x, y) => (x.a ? dn(x.a) : x.t ? 1e6 + x.t[0] : 2e6) - (y.a ? dn(y.a) : y.t ? 1e6 + y.t[0] : 2e6);
+const cuenta = l => { const v = l.filter(t => !E.fuera[t.id]); return [v.filter(hecha).length, v.length] };
+
+const G = { hecha: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.6 12.3 3 3 5.8-6.2" stroke="var(--fin)"/>', fuera: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', revisar: '<circle cx="12" cy="12" r="9" stroke-dasharray="3.6 3.4"/>', borrador: '<circle cx="12" cy="12" r="9"/><path d="M12 7a5 5 0 0 1 0 10z" fill="currentColor" stroke="none"/>', bloqueada: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5M12 16.200v.1"/>', pendiente: '<circle cx="12" cy="12" r="9"/>' };
+const gl = e => `<svg class="x-${e}" viewBox="0 0 24 24" aria-hidden="true">${G[e]}</svg>`;
+const FL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
+const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+const fila = t => `<li class="f${abierta(t) ? '' : ' fin'}"><button type="button" class="c" role="checkbox" aria-checked="${hecha(t)}" aria-label="${esc(t.c)}, ${NOM[est(t)]}" data-hecha="${esc(t.id)}">${gl(est(t))}</button><button type="button" class="n" data-id="${esc(t.id)}">${esc(t.c)}</button><span class="d">${cuando(t)}</span></li>`;
+const lista = (l, v) => l.length ? `<ul class="caja">${l.map(fila).join('')}</ul>` : `<p class="caja vacio">${v}</p>`;
+const pista = p => `<span class="pista"><i style="transform:scaleX(${p})"></i></span>`;
+
+// ---------- Vistas ----------
+let v = 'hoy', canal = '', dia = null, mes = null, abiertas = null;
+const TIT = { hoy: 'Hoy', plan: 'Plan', mes: 'Mes', datos: 'Datos', revisar: 'Por revisar' };
+const VISTAS = {
+  hoy() {
+    const h = hoy(), l = T.filter(t => abierta(t) && t.a && dn(t.b) >= h).sort(orden);
+    // Las tareas de varios días no pueden ser «lo siguiente»: taparían todo lo demás durante semanas.
+    const sig = l.find(t => t.a === t.b && !faltan(t).length) ?? l[0];
+    const semana = l.filter(t => t !== sig && dn(t.a) <= h + 7);
+    const hitos = l.filter(t => t.hito && t !== sig).slice(0, 3), rev = T.filter(t => est(t) === 'revisar').length;
+    const clave = copia.plan.metricas.filter(m => ['yt_vistas', 'yt_ctr', 'yt_subs'].includes(m.k));
+    return `<div class="col"><div>
+      ${sig ? `<section class="caja sig"><span class="s">${cuando(sig)}</span><button type="button" class="n" data-id="${esc(sig.id)}">${esc(sig.c)}</button><div class="dos"><button type="button" class="b p" data-hecha="${esc(sig.id)}">Hecha</button><button type="button" class="b" data-id="${esc(sig.id)}">Ver</button></div></section>` : '<p class="caja vacio">Nada pendiente con fecha</p>'}
+      ${hitos.length ? `<section class="caja tres" aria-label="Próximos hitos">${hitos.map(t => { const d = dn(t.a) - h; return `<button type="button" data-id="${esc(t.id)}"><b>${d > 0 ? d + ' d' : 'Hoy'}</b><span>${esc(t.hito)}</span></button>` }).join('')}</section>` : ''}
+      ${rev ? `<button type="button" class="caja pasa" data-v="revisar"><span>${rev} por revisar</span>${FL}</button>` : ''}
+      ${clave.length ? `<section class="caja tres" aria-label="YouTube">${clave.map(m => `<button type="button" data-v="datos"><b>${num(E.met[m.k]?.v)}</b><span>${esc(m.n)}</span></button>`).join('')}</section>` : ''}
+    </div><div><h2>7 días</h2>${lista(semana, 'Semana libre')}</div></div>`;
+  },
+  plan() {
+    const fases = { ...copia.plan.fases, mias: { n: 'Mis tareas' } };
+    if (!abiertas) abiertas = new Set(Object.keys(fases).filter(k => T.some(t => t.ph === k && abierta(t) && t.a && dn(t.b) >= hoy())));
+    return `<div class="chips" role="group" aria-label="Canal">${[['', 'Todo'], ...Object.entries(copia.plan.canales)].map(([k, n]) => `<button type="button" data-canal="${esc(k)}" aria-pressed="${canal === k}">${esc(n)}</button>`).join('')}</div>` +
+      (Object.entries(fases).map(([k, p]) => {
+        const l = T.filter(t => t.ph === k && (!canal || t.ch.includes(canal))).sort(orden); if (!l.length) return '';
+        const [a, b] = cuenta(l);
+        return `<details class="caja" data-fase="${esc(k)}"${abiertas.has(k) ? ' open' : ''}><summary><span>${esc(p.n)}</span>${pista(b ? a / b : 0)}<span class="s">${a}/${b}</span></summary><ul>${l.map(fila).join('')}</ul></details>`;
+      }).join('') || '<p class="caja vacio">Nada en este canal</p>');
+  },
+  mes() {
+    dia ??= hoy(); const d = new Date((mes ?? dia) * 864e5), y = d.getUTCFullYear(), m = d.getUTCMonth();
+    const n1 = Date.UTC(y, m, 1) / 864e5, fin = Date.UTC(y, m + 1, 0) / 864e5, hueco = (new Date(n1 * 864e5).getUTCDay() + 6) % 7;
+    mes = n1;
+    // Las de varios días solo salen el primero: repetirlas llenaría el mes de puntos iguales.
+    const del = n => T.filter(t => t.a && dn(t.a) === n && !E.fuera[t.id]);
+    let r = [...'LMXJVSD'].map(x => `<span aria-hidden="true">${x}</span>`).join('') + '<i></i>'.repeat(hueco);
+    for (let n = n1; n <= fin; n++) { const l = del(n); r += `<button type="button" data-dia="${n}" aria-pressed="${n === dia}" class="${n === hoy() ? 'hoy' : ''}" aria-label="${corta(n)}, ${l.length} tareas">${n - n1 + 1}<span class="pts">${l.slice(0, 4).map(t => `<i class="x-${est(t)}"></i>`).join('')}</span></button>` }
+    const nombre = d.toLocaleDateString('es', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return `<div class="col"><section class="caja mes"><div class="cab"><button type="button" class="ico" data-mes="-1" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><b>${nombre}</b><button type="button" class="ico" data-mes="1" aria-label="Mes siguiente">${FL}</button></div><div class="rej">${r}</div></section><div><h2>${corta(dia)}</h2>${lista(del(dia), 'Nada este día')}</div></div>`;
+  },
+  datos() {
+    const grupos = Object.groupBy ? Object.groupBy(copia.plan.metricas, m => m.g) : copia.plan.metricas.reduce((o, m) => ((o[m.g] ??= []).push(m), o), {});
+    return `<div class="col"><div><p class="caja ver" id="ver" role="status"></p>${Object.entries(grupos).map(([g, l]) => `<h2>${esc(g)}</h2><div class="caja tes">${l.map(m => `<label class="te"><input type="text" inputmode="decimal" data-met="${esc(m.k)}" placeholder="–" value="${E.met[m.k] ? num(E.met[m.k].v) : ''}"><span>${esc(m.n)} <em data-sube="${esc(m.k)}"></em></span></label>`).join('')}</div>`).join('')}</div>
+      <div><h2>Objetivos del mes</h2><div class="caja" id="obj"></div></div></div>`;
+  },
+  revisar() {
+    const l = T.filter(t => est(t) === 'revisar').sort(orden);
+    return l.length ? `<p class="s" style="margin:0 6px 10px">¿Se hizo o se descarta?</p><ul class="caja">${l.map(t => `<li class="f rev"><button type="button" class="n" data-id="${esc(t.id)}">${esc(t.c)} <span class="s">${cuando(t)}</span></button><button type="button" class="c x-fuera" data-fuera="${esc(t.id)}" aria-label="Descartar ${esc(t.c)}">${X}</button><button type="button" class="c" data-hecha="${esc(t.id)}" aria-label="Hecha: ${esc(t.c)}">${gl('hecha')}</button></li>`).join('')}</ul>` : '<p class="caja vacio">Todo revisado</p>';
+  },
+};
+const num = n => n == null ? '–' : n.toLocaleString('es', { maximumFractionDigits: 2 });
+// Aparte de la vista: al anotar una cifra hay que refrescar esto sin quitar el foco del campo siguiente.
+function derivados() {
+  if (v !== 'datos') return;
+  const x = k => E.met[k]?.v, r = x('yt_ret30'), vis = x('yt_vistas');
+  // Umbrales de la estrategia (16, medición), fijados antes de publicar.
+  $('#ver').textContent = x('confusion') >= 2 ? 'Frena: corrige el texto de descarga' : r == null ? 'Falta la retención a 0:30' : vis == null || vis < 100 || x('yt_externo') > 50 ? 'Aún no concluyente' : r >= 60 ? 'Mantén la apertura' : r > 40 ? 'No cambies nada' : 'Corrige el tramo con más caída';
+  document.querySelectorAll('[data-sube]').forEach(e => { const m = E.met[e.dataset.sube], d = m?.p == null ? 0 : m.v - m.p; e.textContent = d ? (d > 0 ? '+' : '−') + num(Math.abs(d)) : '' });
+  $('#obj').innerHTML = copia.plan.objetivos.map(o => {
+    if (o.t) { const a = o.t.filter(i => E.hechas[i]).length; return `<div class="ob"><span>${esc(o.n)}</span>${pista(a / o.t.length)}<span class="s">${a}/${o.t.length}</span></div>` }
+    const m = x(o.m); return `<div class="ob"><span>${esc(o.n)}</span>${pista(Math.min(1, (m ?? 0) / o.min))}<span class="s">${num(m)}/${o.min}${esc(o.u)}</span></div>`;
+  }).join('');
+}
+function pinta() {
+  $('#cab').hidden = $('#nav').hidden = false;
+  $('#titulo').textContent = TIT[v];
+  $('#nav').querySelectorAll('[data-v]').forEach(b => b.dataset.v === (v === 'revisar' ? 'hoy' : v) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const chips = $('.chips')?.scrollLeft;
+  $('#vista').innerHTML = VISTAS[v]();
+  if (chips) $('.chips')?.scrollTo(chips, 0);
+  derivados();
+}
+
+// ---------- Hojas ----------
+const hoja = $('#hoja');
+const abre = h => { hoja.innerHTML = `<div class="in">${h}</div>`; if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0 };
+const cierraB = `<button type="button" class="ico" data-cierra aria-label="Cerrar">${X}</button>`;
+function ficha(id) {
+  const t = ID[id], e = est(t), f = faltan(t), P = copia.plan;
+  const dato = (k, x) => x ? `<p><b>${k}:</b> ${esc(x)}</p>` : '';
+  abre(`<div><h2>${esc(t.c)}</h2>${cierraB}</div>
+    <div class="est">${gl(e)}${NOM[e]}<span class="s">${esc(t.ch.map(c => P.canales[c] ?? c).join(', '))}</span></div>
+    <div class="dos"><button type="button" class="b p" data-hecha="${esc(id)}">${hecha(t) ? 'Reabrir' : 'Hecha'}</button>${t.mia ? `<button type="button" class="b mal" data-borra="${esc(id)}">Borrar</button>` : hecha(t) ? '' : `<button type="button" class="b" data-fuera="${esc(id)}">${E.fuera[id] ? 'Recuperar' : 'Descartar'}</button>`}</div>
+    ${t.t ? '' : t.a0 && t.a0 !== t.b && !E.ed[id]?.a ? '' : `<label class="k">Fecha<input type="date" data-fecha="${esc(id)}" value="${esc(t.a)}"></label>`}
+    <label class="k">Notas<textarea data-nota="${esc(id)}">${esc(E.ed[id]?.nota)}</textarea></label>
+    ${f.length ? `<details open><summary><span>Espera a</span><span class="s">${f.length}</span></summary><ul>${f.map(d => fila(ID[d])).join('')}</ul></details>` : ''}
+    ${t.mia ? '' : `<details><summary><span>Detalles</span></summary>${dato('Título', t.n !== t.c && t.n)}${dato('Formato', t.pub)}${dato('Hora', t.hora)}${dato('Gancho', t.g)}${dato('Métrica', t.m)}${dato('Tiempo', t.h)}${dato('Archivos', t.f)}${t.x ? `<p>${esc(t.x)}</p>` : ''}${dato('Fuente', t.src)}</details>`}`);
+}
+function nueva() {
+  abre(`<div><h2>Nueva tarea</h2>${cierraB}</div><label class="k">Título<input id="nt" maxlength="80" autocomplete="off"></label>
+    <label class="k">Fecha<input type="date" id="nf" value="${iso(v === 'mes' && dia ? dia : hoy())}"></label>
+    <label class="k">Canal<select id="nc">${Object.entries(copia.plan.canales).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}</select></label>
+    <button type="button" class="b p" data-crea>Añadir</button>`);
+  $('#nt').focus();
+}
+function conexion() {
+  abre(`<div><h2>${red === 'bien' ? 'Sincronizado' : red === 'va' ? 'Sincronizando' : MOTIVO[red] ?? 'Error ' + red}</h2>${cierraB}</div>
+    <p class="s">${esc(cfg.repo)}${cola.length ? `. ${cola.length} cambios sin subir` : ''}</p>
+    <div class="dos">${[401, 403, 404].includes(red) ? '<button type="button" class="b p" data-token>Cambiar token</button>' : '<button type="button" class="b p" data-sinc>Sincronizar</button>'}<button type="button" class="b mal" data-sale>Desconectar</button></div>`);
+}
+function alta(error = '') {
+  $('#cab').hidden = $('#nav').hidden = true;
+  $('#vista').innerHTML = `<section class="alta"><img src="icono.svg" alt=""><h1>Centro de control</h1>
+    <label class="k">Repo privado<input id="ar" placeholder="usuario/repo" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(cfg?.repo)}"></label>
+    <label class="k">Token de GitHub<input id="at" type="password" autocomplete="off"></label>
+    ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+    <button type="button" class="b p" data-entra>Conectar</button>
+    <a class="s" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear un token</a></section>`;
+}
+// En Chromium y Brave los archivos locales comparten almacenamiento, así que abriendo esta página
+// desde el disco se recupera lo que se marcó en marketing/roadmap.html. Se hace una sola vez.
+function migra() {
+  const r = location.protocol === 'file:' && !lee('ctr.migrado', false) && lee('bookos.roadmap.v1', null);
+  if (!r) return;
+  pon('ctr.migrado', true);
+  const ops = [];
+  for (const [id, x] of Object.entries(r.hechas ?? {})) ops.push({ k: 'hechas', id, v: x || null });
+  for (const [id, x] of Object.entries(r.met ?? {})) ops.push({ k: 'met', id, v: x });
+  for (const [id, x] of Object.entries(r.ed ?? {})) ops.push({ k: 'ed', id, v: x });
+  if (ops.length) { cambia(...ops); avisa(`${ops.length} cambios traídos del roadmap`) }
+}
+async function entra() {
+  const repo = $('#ar').value.trim().replace(/^https:\/\/github\.com\/|\.git$|\/$/g, ''), token = $('#at').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) return alta('Escribe usuario/repo y el token');
+  const antes = cfg?.repo;
+  if (antes && antes !== repo) { copia = null; cola = [] }
+  cfg = { repo, token }; $('[data-entra]').textContent = 'Conectando';
+  copia = null;
+  try { await sincroniza() } catch (e) {
+    return alta({ 401: 'El token no vale', 403: 'El token no tiene permiso', 404: 'No encuentro el repo, o el token no llega a él' }[e.estado] ?? (e instanceof Fallo ? `Error ${e.estado}` : 'Sin conexión o datos no válidos'));
+  }
+  pon('ctr.cfg', cfg); pinta(); migra();
+}
+
+// ---------- Acciones ----------
+let tAviso;
+function avisa(texto, deshace) {
+  const a = $('#aviso'); a.innerHTML = `<span>${esc(texto)}</span>${deshace ? '<button type="button">Deshacer</button>' : '<i></i>'}`; a.hidden = false;
+  clearTimeout(tAviso); tAviso = setTimeout(() => a.hidden = true, deshace ? 6000 : 3000);
+  if (deshace) a.querySelector('button').onclick = () => { a.hidden = true; deshace() };
+}
+function alterna(k, id, texto) {
+  const era = E[k][id], otro = k === 'hechas' ? 'fuera' : 'hechas', eraOtro = E[otro][id];
+  if (hoja.open) hoja.close();
+  cambia({ k, id, v: era ? null : true }, ...(eraOtro ? [{ k: otro, id, v: null }] : []));
+  avisa(era ? 'Reabierta' : texto, () => cambia({ k, id, v: era ?? null }, { k: otro, id, v: eraOtro ?? null }));
+}
+const edita = (id, c, x) => { const e = { ...E.ed[id], [c]: x }; if (!x) delete e[c]; return { k: 'ed', id, v: Object.keys(e).length ? e : null } };
+document.addEventListener('click', e => {
+  if (e.target === hoja) return hoja.close();
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.hecha) alterna('hechas', d.hecha, 'Hecha');
+  else if (d.fuera) alterna('fuera', d.fuera, 'Descartada');
+  else if (d.id) ficha(d.id);
+  else if (d.v) { v = d.v; pinta(); scrollTo(0, 0) }
+  else if (d.canal != null) { canal = d.canal; pinta() }
+  else if (d.dia) { dia = +d.dia; pinta() }
+  else if (d.mes) { const f = new Date(mes * 864e5); dia = mes = Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + +d.mes, 1) / 864e5; pinta() }
+  else if ('nueva' in d) nueva();
+  else if ('cierra' in d) hoja.close();
+  else if ('crea' in d) {
+    const n = $('#nt').value.trim(); if (!n) return $('#nt').focus();
+    const op = { k: 'extra', id: 'm' + Date.now().toString(36), v: { n, ch: $('#nc').value, ...($('#nf').value && { a: $('#nf').value }) } };
+    hoja.close(); abiertas?.add('mias'); cambia(op); avisa('Añadida');
+  }
+  else if (d.borra) {
+    const id = d.borra, x = E.extra[id], h = E.hechas[id], n = E.ed[id]; hoja.close();
+    cambia(...['extra', 'hechas', 'ed'].map(k => ({ k, id, v: null })));
+    avisa('Borrada', () => cambia({ k: 'extra', id, v: x }, { k: 'hechas', id, v: h }, { k: 'ed', id, v: n }));
+  }
+  else if (b.id === 'red') conexion();
+  else if ('sinc' in d) { hoja.close(); sincroniza() }
+  else if ('token' in d) { hoja.close(); alta() }
+  else if ('sale' in d) {
+    if (cola.length && b.textContent !== 'Perder los cambios') return void (b.textContent = 'Perder los cambios');
+    for (const k of ['ctr.cfg', 'ctr.copia', 'ctr.cola']) localStorage.removeItem(k);
+    cfg = copia = null; cola = []; hoja.close(); alta();
+  }
+  else if ('entra' in d) entra();
+});
+document.addEventListener('change', e => {
+  const i = e.target, d = i.dataset;
+  if (d.met) {
+    const s = i.value.trim().replace(/\./g, m => i.value.includes(',') || /\.\d{3}$/.test(i.value) ? '' : m).replace(',', '.'), x = s === '' ? null : Number(s);
+    if (Number.isNaN(x) || x < 0) { i.value = E.met[d.met] ? num(E.met[d.met].v) : ''; return avisa('Escribe un número') }
+    const f = iso(hoy()), m = E.met[d.met], p = m && (m.f === f ? m.p : m.v);
+    cola.push({ k: 'met', id: d.met, v: x == null ? null : { v: x, f, ...(p != null && { p }) } });
+    pon('ctr.cola', cola); monta(); derivados(); programa(); i.value = num(x) === '–' ? '' : num(x);
+  }
+  else if (d.fecha && i.validity.valid) cambia(edita(d.fecha, 'a', i.value === ID[d.fecha].a0 ? '' : i.value));
+  else if (d.nota) cambia(edita(d.nota, 'nota', i.value.trim()));
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#nt,#nf')) $('[data-crea]').click(); if (e.key === 'Enter' && e.target.matches('#ar,#at')) entra(); if (e.key === 'Enter' && e.target.dataset.met) e.target.blur() });
+document.addEventListener('toggle', e => { const k = e.target.dataset?.fase; if (k) e.target.open ? abiertas.add(k) : abiertas.delete(k) }, true);
+document.addEventListener('visibilitychange', () => { if (copia && (cola.length || !document.hidden)) sincroniza() });
+addEventListener('online', () => copia && sincroniza());
+
+if (cfg && copia) { monta(); pinta(); sincroniza() } else alta();
+}
