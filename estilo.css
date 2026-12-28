@@ -67,6 +67,16 @@ details ul{border-top:.5px solid var(--div)}
 .te span{display:block;font-size:.75rem;color:var(--tx2)}.te em{font-style:normal;color:var(--tx)}
 .ob{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px;border-top:.5px solid var(--div);font-size:.9375rem}.ob:first-child{border:0}.ob span:first-child{flex:1}.ob .s{min-width:44px;text-align:right}
 .ver{display:flex;gap:10px;align-items:center;padding:14px 16px;font-weight:600}
+.te b{display:block;font-size:1.5rem;font-weight:700;letter-spacing:-.3px;line-height:36px}
+.pz{display:grid;grid-template-columns:1fr auto;gap:2px 14px;width:100%;padding:12px 16px;border-top:.5px solid var(--div)}li:first-child>.pz{border:0}
+.pz .n{font-weight:500}.pz b{text-align:right}.pz .s:last-child{text-align:right}
+.gana{display:grid;grid-template-columns:1fr auto;gap:2px 14px;padding:12px 16px;border-top:.5px solid var(--div)}.gana:first-child{border:0}
+.gana{align-items:center}.gana b{text-align:right}.gana .s{grid-column:1/-1}.gana button{font-weight:500;min-height:32px}.gana button+b+.s{margin-top:6px}
+.graf{margin:12px 0 0;padding:16px}.in .graf{margin:0;padding:0}.graf svg{width:100%;height:96px}
+.graf rect{fill:var(--blue);stroke:none}.graf polyline{stroke:var(--blue);vector-effect:non-scaling-stroke}
+.graf figcaption{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:.75rem;color:var(--tx2)}
+.pie{margin:8px 6px 0}
+a.b{display:grid;place-items:center;text-decoration:none}
 /* Hoja */
 dialog{border:0;padding:0;background:var(--card);color:var(--tx);width:100%;max-width:100%;max-height:88dvh;margin:auto 0 0;border-radius:26px 26px 0 0;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.45)}

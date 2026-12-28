@@ -55,6 +55,8 @@ async function sincroniza() {
   subiendo = true; clearTimeout(temporizador); estadoRed('va');
   try {
     const plan = (await baja('plan.json')).datos;
+    // Lo escribe el script de YouTube; hasta su primera ejecución no existe.
+    const yt = await baja('videos.json').then(r => r.datos, e => { if (e.estado === 404) return null; throw e });
     for (let intento = 0; ; intento++) {
       const { sha, datos } = await baja('estado.json'), n = cola.length;
       const estado = aplica(datos, cola.slice(0, n));
@@ -67,7 +69,7 @@ async function sincroniza() {
           throw e;
         }
       }
-      copia = { plan, estado }; cola = cola.slice(n);
+      copia = { plan, estado, yt }; cola = cola.slice(n);
       pon('ctr.copia', copia); pon('ctr.cola', cola);
       if (!cola.length) break;
     }
@@ -128,12 +130,14 @@ const VISTAS = {
     const sig = l.find(t => t.a === t.b && !faltan(t).length) ?? l[0];
     const semana = l.filter(t => t !== sig && dn(t.a) <= h + 7);
     const hitos = l.filter(t => t.hito && t !== sig).slice(0, 3), rev = T.filter(t => est(t) === 'revisar').length;
-    const clave = copia.plan.metricas.filter(m => ['yt_vistas', 'yt_ctr', 'yt_subs'].includes(m.k));
+    const C = copia.yt?.canal;
+    const clave = C ? [['Vistas', C.vistas], ['CTR %', C.ctr], ['Suscriptores', C.subs]]
+      : copia.plan.metricas.filter(m => ['yt_vistas', 'yt_ctr', 'yt_subs'].includes(m.k)).map(m => [m.n, E.met[m.k]?.v]);
     return `<div class="col"><div>
       ${sig ? `<section class="caja sig"><span class="s">${cuando(sig)}</span><button type="button" class="n" data-id="${esc(sig.id)}">${esc(sig.c)}</button><div class="dos"><button type="button" class="b p" data-hecha="${esc(sig.id)}">Hecha</button><button type="button" class="b" data-id="${esc(sig.id)}">Ver</button></div></section>` : '<p class="caja vacio">Nada pendiente con fecha</p>'}
       ${hitos.length ? `<section class="caja tres" aria-label="Próximos hitos">${hitos.map(t => { const d = dn(t.a) - h; return `<button type="button" data-id="${esc(t.id)}"><b>${d > 0 ? d + ' d' : 'Hoy'}</b><span>${esc(t.hito)}</span></button>` }).join('')}</section>` : ''}
       ${rev ? `<button type="button" class="caja pasa" data-v="revisar"><span>${rev} por revisar</span>${FL}</button>` : ''}
-      ${clave.length ? `<section class="caja tres" aria-label="YouTube">${clave.map(m => `<button type="button" data-v="datos"><b>${num(E.met[m.k]?.v)}</b><span>${esc(m.n)}</span></button>`).join('')}</section>` : ''}
+      ${clave.length ? `<section class="caja tres" aria-label="YouTube">${clave.map(([n, x]) => `<button type="button" data-v="datos"><b>${num(x)}</b><span>${esc(n)}</span></button>`).join('')}</section>` : ''}
     </div><div><h2>7 días</h2>${lista(semana, 'Semana libre')}</div></div>`;
   },
   plan() {
@@ -158,8 +162,10 @@ const VISTAS = {
     return `<div class="col"><section class="caja mes"><div class="cab"><button type="button" class="ico" data-mes="-1" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><b>${nombre}</b><button type="button" class="ico" data-mes="1" aria-label="Mes siguiente">${FL}</button></div><div class="rej">${r}</div></section><div><h2>${corta(dia)}</h2>${lista(del(dia), 'Nada este día')}</div></div>`;
   },
   datos() {
-    const grupos = Object.groupBy ? Object.groupBy(copia.plan.metricas, m => m.g) : copia.plan.metricas.reduce((o, m) => ((o[m.g] ??= []).push(m), o), {});
-    return `<div class="col"><div><p class="caja ver" id="ver" role="status"></p>${Object.entries(grupos).map(([g, l]) => `<h2>${esc(g)}</h2><div class="caja tes">${l.map(m => `<label class="te"><input type="text" inputmode="decimal" data-met="${esc(m.k)}" placeholder="–" value="${E.met[m.k] ? num(E.met[m.k].v) : ''}"><span>${esc(m.n)} <em data-sube="${esc(m.k)}"></em></span></label>`).join('')}</div>`).join('')}</div>
+    // Con los datos por vídeo, las cifras sueltas de YouTube sobran: son las del primero, ya incluidas.
+    const metricas = copia.plan.metricas.filter(m => !copia.yt || m.g !== 'YouTube');
+    const grupos = Object.groupBy ? Object.groupBy(metricas, m => m.g) : metricas.reduce((o, m) => ((o[m.g] ??= []).push(m), o), {});
+    return `<div class="col"><div><p class="caja ver" id="ver" role="status"></p>${copia.yt ? youtube(copia.yt) : ''}${Object.entries(grupos).map(([g, l]) => `<h2>${esc(g)}</h2><div class="caja tes">${l.map(m => `<label class="te"><input type="text" inputmode="decimal" data-met="${esc(m.k)}" placeholder="–" value="${E.met[m.k] ? num(E.met[m.k].v) : ''}"><span>${esc(m.n)} <em data-sube="${esc(m.k)}"></em></span></label>`).join('')}</div>`).join('')}</div>
       <div><h2>Objetivos del mes</h2><div class="caja" id="obj"></div></div></div>`;
   },
   revisar() {
@@ -167,12 +173,61 @@ const VISTAS = {
     return l.length ? `<p class="s" style="margin:0 6px 10px">¿Se hizo o se descarta?</p><ul class="caja">${l.map(t => `<li class="f rev"><button type="button" class="n" data-id="${esc(t.id)}">${esc(t.c)} <span class="s">${cuando(t)}</span></button><button type="button" class="c x-fuera" data-fuera="${esc(t.id)}" aria-label="Descartar ${esc(t.c)}">${X}</button><button type="button" class="c" data-hecha="${esc(t.id)}" aria-label="Hecha: ${esc(t.c)}">${gl('hecha')}</button></li>`).join('')}</ul>` : '<p class="caja vacio">Todo revisado</p>';
   },
 };
+
+// ---------- YouTube ----------
+const tes = l => `<div class="caja tes">${l.filter(([, x]) => x != null).map(([n, x, u = '']) => `<div class="te"><b>${num(x)}${u}</b><span>${n}</span></div>`).join('')}</div>`;
+const FUENTE = { SUBSCRIBER: 'Exploración', YT_SEARCH: 'Búsqueda', RELATED_VIDEO: 'Sugeridos', SHORTS: 'Feed de Shorts', YT_CHANNEL: 'Página del canal', YT_OTHER_PAGE: 'Otras páginas de YouTube', EXT_URL: 'Webs y apps externas', NO_LINK_OTHER: 'Directo o desconocido', NO_LINK_EMBEDDED: 'Insertado', NOTIFICATION: 'Notificaciones', PLAYLIST: 'Listas', END_SCREEN: 'Pantallas finales' };
+function origen(fuentes = []) {
+  const total = fuentes.reduce((s, [, n]) => s + n, 0);
+  return total ? `<div class="caja">${fuentes.slice(0, 6).map(([k, n]) => `<div class="ob"><span>${esc(FUENTE[k] ?? k)}</span>${pista(n / total)}<span class="s">${num(Math.round(1000 * n / total) / 10)} %</span></div>`).join('')}</div>` : '';
+}
+function barras(dias = []) {
+  if (dias.length < 2) return '';
+  const de = Object.fromEntries(dias), a = dn(dias[0][0]), b = dn(dias.at(-1)[0]), max = Math.max(...dias.map(d => d[1]));
+  // YouTube omite los días sin visualizaciones: sin rellenarlos, el eje saltaría fechas.
+  const todos = Array.from({ length: b - a + 1 }, (_, i) => de[iso(a + i)] ?? 0);
+  return `<figure class="caja graf"><svg viewBox="0 0 ${todos.length * 10} 60" preserveAspectRatio="none" role="img" aria-label="Vistas por día, máximo ${num(max)}">${todos.map((n, i) => `<rect x="${i * 10 + 1}" y="${60 - 60 * n / max}" width="8" height="${60 * n / max}"/>`).join('')}</svg><figcaption><span>${corta(a)}</span><span>Máximo ${num(max)} vistas en un día</span><span>${corta(b)}</span></figcaption></figure>`;
+}
+// Solo entre piezas del mismo tipo y con 100 vistas: un Short y un vídeo no se cuentan igual, y con
+// menos público manda el azar.
+function comparativa(l) {
+  const s = l.filter(x => x.vistas >= 100 && x.pct != null);
+  if (s.length < 2) return '<p class="caja vacio">Para comparar hacen falta dos con 100 vistas y datos de retención</p>';
+  return `<div class="caja">${[['Se ve más entero', 'pct', ' %'], ['Atrae más clics', 'ctr', ' %'], ['Trae más suscriptores', 'subs', '']].map(([n, k, u]) => {
+    const o = s.filter(x => x[k] != null).sort((x, y) => y[k] - x[k]);
+    if (o.length < 2 || o[0][k] === o[1][k]) return '';
+    return `<div class="gana"><span class="s">${n}</span><button type="button" data-yt="${esc(o[0].id)}">${esc(o[0].n)}</button><b>${num(o[0][k])}${u}</b><span class="s">El que menos</span><button type="button" data-yt="${esc(o.at(-1).id)}">${esc(o.at(-1).n)}</button><b>${num(o.at(-1)[k])}${u}</b></div>`;
+  }).join('')}</div>`;
+}
+const pieza = x => `<li><button type="button" class="pz" data-yt="${esc(x.id)}"><span class="n">${esc(x.n)}</span><b>${num(x.vistas)}</b><span class="s">${x.pct == null ? 'Sin datos todavía' : `Visto ${num(x.pct)} %${x.ctr != null ? `, CTR ${num(x.ctr)} %` : ''}`}</span><span class="s">vistas</span></button></li>`;
+function youtube({ canal: C, videos }) {
+  const tipo = (t, titulo) => {
+    const l = videos.filter(x => x.tipo === t);
+    return `<h2>${titulo}</h2>${l.length ? `<ul class="caja">${l.map(pieza).join('')}</ul><h2>${titulo}: qué funciona</h2>${comparativa(l)}` : '<p class="caja vacio">Ninguno publicado</p>'}`;
+  };
+  return `<h2>Canal de YouTube</h2>${tes([['Suscriptores', C.subs], ['Vistas', C.vistas], ['Horas vistas', C.horas], ['Impresiones', C.impr], ['CTR', C.ctr, ' %'], ['Publicados', videos.length]])}
+    ${barras(C.dias)}${C.f ? `<p class="s pie">Estadísticas hasta el ${corta(dn(C.f))}${C.fa ? `; impresiones y CTR, hasta el ${corta(dn(C.fa))}` : ''}</p>` : ''}
+    ${C.fuentes?.length ? `<h2>De dónde llegan</h2>${origen(C.fuentes)}` : ''}${tipo('video', 'Vídeos')}${tipo('short', 'Shorts')}`;
+}
+function fichaVideo(id) {
+  const x = copia.yt.videos.find(y => y.id === id), n = x.curva?.length, max = n && Math.max(100, ...x.curva);
+  abre(`<div><h2>${esc(x.n)}</h2>${cierraB}</div>
+    <p class="est">${esc(x.ver)}<span class="s">${x.tipo === 'short' ? 'Short' : 'Vídeo'} de ${x.dur} s, publicado el ${corta(dn(x.pub))}</span></p>
+    ${tes([['Vistas', x.vistas], ['Pasan del inicio', x.reales], ['Visto de media', x.pct, ' %'], ['Segundos de media', x.media], ['Retención 0:30', x.ret30, ' %'], ['Impresiones', x.impr], ['CTR', x.ctr, ' %'], ['Suscriptores', x.subs], ['Me gusta', x.gusta], ['Comentarios', x.com], ['Compartidos', x.comp], ['Horas vistas', x.horas]])}
+    ${n ? `<figure class="graf"><svg viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label="Retención, del ${x.curva[0]} % al ${x.curva.at(-1)} %"><polyline points="${x.curva.map((r, i) => `${100 * i / (n - 1)},${60 - 58 * r / max}`).join(' ')}"/></svg><figcaption><span>0:00</span><span>Mayor caída: segundo ${x.caida.s}, ${num(x.caida.n)} puntos</span><span>${Math.floor(x.dur / 60)}:${String(x.dur % 60).padStart(2, '0')}</span></figcaption></figure>
+    ${x.rel != null ? `<p class="s">Retiene mejor que el ${num(Math.round(100 * x.rel))} % de los vídeos de YouTube de duración parecida</p>` : ''}` : ''}
+    ${origen(x.fuentes)}
+    ${x.f ? `<p class="s">Estadísticas hasta el ${corta(dn(x.f))}</p>` : ''}
+    <a class="b" href="https://studio.youtube.com/video/${esc(x.id)}/analytics" target="_blank" rel="noopener">Abrir en Studio</a>`);
+}
 const num = n => n == null ? '–' : n.toLocaleString('es', { maximumFractionDigits: 2 });
 // Aparte de la vista: al anotar una cifra hay que refrescar esto sin quitar el foco del campo siguiente.
 function derivados() {
   if (v !== 'datos') return;
   const x = k => E.met[k]?.v, r = x('yt_ret30'), vis = x('yt_vistas');
   // Umbrales de la estrategia (16, medición), fijados antes de publicar.
+  // Con datos por vídeo, cada uno lleva su veredicto en la ficha.
+  $('#ver').hidden = !!copia.yt && !(x('confusion') >= 2);
   $('#ver').textContent = x('confusion') >= 2 ? 'Frena: corrige el texto de descarga' : r == null ? 'Falta la retención a 0:30' : vis == null || vis < 100 || x('yt_externo') > 50 ? 'Aún no concluyente' : r >= 60 ? 'Mantén la apertura' : r > 40 ? 'No cambies nada' : 'Corrige el tramo con más caída';
   document.querySelectorAll('[data-sube]').forEach(e => { const m = E.met[e.dataset.sube], d = m?.p == null ? 0 : m.v - m.p; e.textContent = d ? (d > 0 ? '+' : '−') + num(Math.abs(d)) : '' });
   $('#obj').innerHTML = copia.plan.objetivos.map(o => {
@@ -271,6 +326,7 @@ document.addEventListener('click', e => {
   if (d.hecha) alterna('hechas', d.hecha, 'Hecha');
   else if (d.fuera) alterna('fuera', d.fuera, 'Descartada');
   else if (d.id) ficha(d.id);
+  else if (d.yt) fichaVideo(d.yt);
   else if (d.v) { v = d.v; pinta(); scrollTo(0, 0) }
   else if (d.canal != null) { canal = d.canal; pinta() }
   else if (d.dia) { dia = +d.dia; pinta() }
