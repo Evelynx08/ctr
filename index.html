@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- Solo se permite hablar con la API de GitHub: el token no puede salir a ningún otro sitio aunque se cuele código. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
@@ -26,6 +26,7 @@
 <nav id="nav" aria-label="Secciones" hidden>
 <button type="button" data-v="hoy"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.6 2.6 4.9-5.2"/></svg>Hoy</button>
 <button type="button" data-v="plan"><svg viewBox="0 0 24 24"><path d="M9 6.500h11M9 12h11M9 17.500h11M4.5 6.500h.01M4.5 12h.01M4.5 17.500h.01"/></svg>Plan</button>
+<button type="button" data-v="videos"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3.5"/><path d="m10.300 9.300 4.700 2.700-4.700 2.700z"/></svg>Vídeos</button>
 <button type="button" data-v="mes"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3.5"/><path d="M4 10.500h16M8.5 3.500v3.500M15.5 3.500v3.5"/></svg>Mes</button>
 <button type="button" data-v="datos"><svg viewBox="0 0 24 24"><path d="M5.5 19v-6M12 19V5M18.5 19v-9.5"/></svg>Datos</button>
 </nav>
