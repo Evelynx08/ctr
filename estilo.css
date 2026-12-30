@@ -40,7 +40,7 @@ main{max-width:1040px;margin:auto;padding:0 16px}
 .rev .c{width:46px}.rev{padding:0 4px 0 16px}.rev .s{white-space:nowrap}
 .x-hecha{color:var(--ok)}.x-revisar{color:var(--warn)}.x-bloqueada{color:var(--bad)}.x-borrador,.x-pendiente,.x-fuera{color:var(--linea)}
 .pasa{display:flex;width:100%;align-items:center;gap:10px;min-height:56px;padding:0 16px;margin-top:12px;font-weight:600;color:var(--warn)}
-.pasa span{flex:1}.pasa svg{width:18px;height:18px}
+.pasa span{flex:1}.pasa svg{width:18px;height:18px}.act{color:var(--blue);margin-top:0}.act:disabled{color:var(--tx2);cursor:default}
 /* Plan */
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 12px;padding:2px 16px;scrollbar-width:none}
 .chips button{flex:none;min-height:44px;padding:0 16px;border-radius:9999px;background:var(--card);font-size:.875rem;font-weight:600;color:var(--tx2)}
