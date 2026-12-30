@@ -105,12 +105,13 @@ function cuando(t) {
 
 // ---------- Estado de cada tarea ----------
 const NOM = { hecha: 'Hecha', fuera: 'Descartada', revisar: 'Por revisar', borrador: 'En borrador', bloqueada: 'Bloqueada', pendiente: 'Pendiente' };
-const hecha = t => !!E.hechas[t.id];
+// Las diarias guardan la fecha en que se marcaron en vez de `true`: así vuelven a salir al día siguiente sin que nadie las reabra.
+const hecha = t => t.diaria ? E.hechas[t.id] === iso(hoy()) : !!E.hechas[t.id];
 const faltan = t => t.dep.filter(d => ID[d] && !E.hechas[d] && !E.fuera[d]);
 const est = t => hecha(t) ? 'hecha' : E.fuera[t.id] ? 'fuera' : t.a && dn(t.b) < hoy() ? 'revisar' : t.dr ? 'borrador' : faltan(t).length ? 'bloqueada' : 'pendiente';
 const abierta = t => !hecha(t) && !E.fuera[t.id];
 const orden = (x, y) => (x.a ? dn(x.a) : x.t ? 1e6 + x.t[0] : 2e6) - (y.a ? dn(y.a) : y.t ? 1e6 + y.t[0] : 2e6);
-const cuenta = l => { const v = l.filter(t => !E.fuera[t.id]); return [v.filter(hecha).length, v.length] };
+const cuenta = l => { const v = l.filter(t => !E.fuera[t.id] && !t.diaria); return [v.filter(hecha).length, v.length] };
 
 const G = { hecha: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.6 12.3 3 3 5.8-6.2" stroke="var(--fin)"/>', fuera: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', revisar: '<circle cx="12" cy="12" r="9" stroke-dasharray="3.6 3.4"/>', borrador: '<circle cx="12" cy="12" r="9"/><path d="M12 7a5 5 0 0 1 0 10z" fill="currentColor" stroke="none"/>', bloqueada: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5M12 16.200v.1"/>', pendiente: '<circle cx="12" cy="12" r="9"/>' };
 const gl = e => `<svg class="x-${e}" viewBox="0 0 24 24" aria-hidden="true">${G[e]}</svg>`;
@@ -268,6 +269,7 @@ function ficha(id) {
   const dato = (k, x) => x ? `<p><b>${k}:</b> ${esc(x)}</p>` : '';
   abre(`<div><h2>${esc(t.c)}</h2>${cierraB}</div>
     <div class="est">${gl(e)}${NOM[e]}<span class="s">${esc(t.ch.map(c => P.canales[c] ?? c).join(', '))}</span></div>
+    ${t.q ? `<p>${esc(t.q)}</p>` : ''}
     <div class="dos"><button type="button" class="b p" data-hecha="${esc(id)}">${hecha(t) ? 'Reabrir' : 'Hecha'}</button>${t.mia ? `<button type="button" class="b mal" data-borra="${esc(id)}">Borrar</button>` : hecha(t) ? '' : `<button type="button" class="b" data-fuera="${esc(id)}">${E.fuera[id] ? 'Recuperar' : 'Descartar'}</button>`}</div>
     ${t.t ? '' : t.a0 && t.a0 !== t.b && !E.ed[id]?.a ? '' : `<label class="k">Fecha<input type="date" data-fecha="${esc(id)}" value="${esc(t.a)}"></label>`}
     <label class="k">Notas<textarea data-nota="${esc(id)}">${esc(E.ed[id]?.nota)}</textarea></label>
@@ -328,10 +330,10 @@ function avisa(texto, deshace) {
   if (deshace) a.querySelector('button').onclick = () => { a.hidden = true; deshace() };
 }
 function alterna(k, id, texto) {
-  const era = E[k][id], otro = k === 'hechas' ? 'fuera' : 'hechas', eraOtro = E[otro][id];
+  const antes = E[k][id], era = k === 'hechas' ? hecha(ID[id]) : antes, otro = k === 'hechas' ? 'fuera' : 'hechas', eraOtro = E[otro][id];
   if (hoja.open) hoja.close();
-  cambia({ k, id, v: era ? null : true }, ...(eraOtro ? [{ k: otro, id, v: null }] : []));
-  avisa(era ? 'Reabierta' : texto, () => cambia({ k, id, v: era ?? null }, { k: otro, id, v: eraOtro ?? null }));
+  cambia({ k, id, v: era ? null : k === 'hechas' && ID[id].diaria ? iso(hoy()) : true }, ...(eraOtro ? [{ k: otro, id, v: null }] : []));
+  avisa(era ? 'Reabierta' : texto, () => cambia({ k, id, v: antes ?? null }, { k: otro, id, v: eraOtro ?? null }));
 }
 const edita = (id, c, x) => { const e = { ...E.ed[id], [c]: x }; if (!x) delete e[c]; return { k: 'ed', id, v: Object.keys(e).length ? e : null } };
 document.addEventListener('click', e => {
