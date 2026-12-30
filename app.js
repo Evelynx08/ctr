@@ -235,9 +235,9 @@ function pieza(x) {
   const cifras = x.pct == null ? [['Vistas', x.vistas], x.ctr != null ? ['CTR', x.ctr, ' %'] : ['Me gusta', x.gusta], ['Comentarios', x.com]]
     : [['Vistas', x.vistas], ['Visto de media', x.pct, ' %'], x.ctr != null ? ['CTR', x.ctr, ' %'] : ['Suscriptores', x.subs]];
   return `<button type="button" class="caja pz ${x.tipo}" data-yt="${esc(x.id)}"><img src="https://i.ytimg.com/vi/${esc(x.id)}/hq720.jpg" alt="" width="1280" height="720" loading="lazy"><span class="tx"><span class="n">${esc(x.n)}</span><span class="s">${corta(dn(x.pub))}, ${x.dur} s</span>
-    ${x.curva ? `<span class="cv">${curva(x.curva)}</span>` : '<span class="s">La retención llega 2 o 3 días después de publicar</span>'}
+    ${x.curva ? `<span class="cv">${curva(x.curva)}</span>` : '<span class="cv s">La retención llega 2 o 3 días después de publicar</span>'}
     <span class="cf">${cifras.map(([n, y, u = '']) => `<span><b>${num(y)}${y == null ? '' : u}</b><span class="s">${n}</span></span>`).join('')}</span>
-    ${x.pct == null ? '' : `<span class="vd">${esc(x.ver)}</span>`}</span></button>`;
+    ${x.pct == null || !x.curva ? '' : `<span class="vd">${esc(x.ver)}</span>`}</span></button>`;
 }
 function youtube({ canal: C, videos }) {
   const tipo = (t, titulo) => {

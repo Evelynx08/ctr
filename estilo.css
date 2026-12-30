@@ -68,7 +68,7 @@ details ul{border-top:.5px solid var(--div)}
 .ob{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px;border-top:.5px solid var(--div);font-size:.9375rem}.ob:first-child{border:0}.ob span:first-child{flex:1}.ob .s{min-width:44px;text-align:right}
 .ver{display:flex;gap:10px;align-items:center;padding:14px 16px;font-weight:600}
 .te b{display:block;font-size:1.5rem;font-weight:700;letter-spacing:-.3px;line-height:36px}
-.pzs{display:grid;gap:12px}.pzs h2+.graf{margin:0}
+.pzs{display:grid;gap:12px}.pzs h2+.graf{margin:0}.pzs+.caja{margin-top:12px}
 .pz{display:flex;flex-direction:column;text-align:left;min-width:0}
 .pz img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:var(--div);flex:none}
 .tx{display:flex;flex-direction:column;gap:4px;padding:16px;flex:1;min-width:0}
