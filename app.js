@@ -97,6 +97,7 @@ const corta = n => { const d = new Date(n * 864e5); return `${d.getUTCDate()} ${
 const T0 = n => n ? `T${n < 0 ? '−' : '+'}${Math.abs(n)}` : 'T0';
 function cuando(t) {
   if (t.t) return T0(t.t[0]);
+  if (t.diaria) return 'A diario';
   if (!t.a) return '';
   if (t.a !== t.b) return dn(t.a) <= hoy() && hoy() <= dn(t.b) ? 'A diario' : `${corta(dn(t.a))} – ${corta(dn(t.b))}`;
   const n = dn(t.a), d = n - hoy();
@@ -147,8 +148,10 @@ const VISTAS = {
     if (!abiertas) abiertas = new Set(Object.keys(fases).filter(k => T.some(t => t.ph === k && abierta(t) && t.a && dn(t.b) >= hoy())));
     return `<div class="chips" role="group" aria-label="Canal">${[['', 'Todo'], ...Object.entries(copia.plan.canales)].map(([k, n]) => `<button type="button" data-canal="${esc(k)}" aria-pressed="${canal === k}">${esc(n)}</button>`).join('')}</div>` +
       (Object.entries(fases).map(([k, p]) => {
-        const l = T.filter(t => t.ph === k && (!canal || t.ch.includes(canal))).sort(orden); if (!l.length) return '';
-        const [a, b] = cuenta(l);
+        const l = T.filter(t => t.ph === k && (!canal || t.ch.includes(canal))).sort(orden);
+        return { k, p, l, n: cuenta(l) };
+        // Las terminadas, al final: arriba solo empujarían hacia abajo lo que queda por hacer.
+      }).filter(x => x.l.length).sort((x, y) => (x.n[0] === x.n[1]) - (y.n[0] === y.n[1])).map(({ k, p, l, n: [a, b] }) => {
         return `<details class="caja" data-fase="${esc(k)}"${abiertas.has(k) ? ' open' : ''}><summary><span>${esc(p.n)}</span>${pista(b ? a / b : 0)}<span class="s">${a}/${b}</span></summary><ul>${l.map(fila).join('')}</ul></details>`;
       }).join('') || '<p class="caja vacio">Nada en este canal</p>');
   },
@@ -262,19 +265,28 @@ function pinta() {
 
 // ---------- Hojas ----------
 const hoja = $('#hoja');
-const abre = h => { hoja.innerHTML = `<div class="in">${h}</div>`; if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0 };
+const abre = h => {
+  hoja.innerHTML = `<div class="in">${h}</div>`;
+  // La hoja ocupa una entrada del historial para que el gesto o el botón de volver la cierre en vez de salir del panel.
+  if (!hoja.open) { hoja.showModal(); history.pushState({ hoja: true }, '') }
+  hoja.scrollTop = 0;
+};
+hoja.addEventListener('close', () => { if (history.state?.hoja) history.back() });
 const cierraB = `<button type="button" class="ico" data-cierra aria-label="Cerrar">${X}</button>`;
+// Las vecinas son las que se ven en la lista de debajo, con su filtro y sus fases plegadas.
+const vecinas = id => { const l = [...document.querySelectorAll('#vista .f .n')].filter(b => b.offsetParent).map(b => b.dataset.id), i = l.indexOf(id); return i < 0 ? [] : [l[i - 1], l[i + 1]] };
+const flecha = (id, n, p) => `<button type="button" class="ico" data-pasa="${esc(id)}" aria-label="${n}"${id ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg></button>`;
 function ficha(id) {
-  const t = ID[id], e = est(t), f = faltan(t), P = copia.plan;
+  const t = ID[id], e = est(t), f = faltan(t), P = copia.plan, [ant, sig] = vecinas(id);
   const dato = (k, x) => x ? `<p><b>${k}:</b> ${esc(x)}</p>` : '';
-  abre(`<div><h2>${esc(t.c)}</h2>${cierraB}</div>
+  abre(`<div><h2>${esc(t.c)}</h2>${ant || sig ? flecha(ant, 'Tarea anterior', 'm15 5-7 7 7 7') + flecha(sig, 'Tarea siguiente', 'm9 5 7 7-7 7') : ''}${cierraB}</div>
     <div class="est">${gl(e)}${NOM[e]}<span class="s">${esc(t.ch.map(c => P.canales[c] ?? c).join(', '))}</span></div>
     ${t.q ? `<p>${esc(t.q)}</p>` : ''}
     <div class="dos"><button type="button" class="b p" data-hecha="${esc(id)}">${hecha(t) ? 'Reabrir' : 'Hecha'}</button>${t.mia ? `<button type="button" class="b mal" data-borra="${esc(id)}">Borrar</button>` : hecha(t) ? '' : `<button type="button" class="b" data-fuera="${esc(id)}">${E.fuera[id] ? 'Recuperar' : 'Descartar'}</button>`}</div>
     ${t.t ? '' : t.a0 && t.a0 !== t.b && !E.ed[id]?.a ? '' : `<label class="k">Fecha<input type="date" data-fecha="${esc(id)}" value="${esc(t.a)}"></label>`}
     <label class="k">Notas<textarea data-nota="${esc(id)}">${esc(E.ed[id]?.nota)}</textarea></label>
     ${f.length ? `<details open><summary><span>Espera a</span><span class="s">${f.length}</span></summary><ul>${f.map(d => fila(ID[d])).join('')}</ul></details>` : ''}
-    ${t.mia ? '' : `<details><summary><span>Detalles</span></summary>${dato('Título', t.n !== t.c && t.n)}${dato('Formato', t.pub)}${dato('Hora', t.hora)}${dato('Gancho', t.g)}${dato('Métrica', t.m)}${dato('Tiempo', t.h)}${dato('Archivos', t.f)}${t.x ? `<p>${esc(t.x)}</p>` : ''}${dato('Fuente', t.src)}</details>`}`);
+    ${t.mia ? '' : `<details open><summary><span>Detalles</span></summary>${dato('Título', t.n !== t.c && t.n)}${dato('Formato', t.pub)}${dato('Hora', t.hora)}${dato('Gancho', t.g)}${dato('Métrica', t.m)}${dato('Tiempo', t.h)}${dato('Archivos', t.f)}${t.x ? `<p>${esc(t.x)}</p>` : ''}${dato('Fuente', t.src)}</details>`}`);
 }
 function nueva() {
   abre(`<div><h2>Nueva tarea</h2>${cierraB}</div><label class="k">Título<input id="nt" maxlength="80" autocomplete="off"></label>
@@ -322,6 +334,26 @@ async function entra() {
   pon('ctr.cfg', cfg); pinta(); migra();
 }
 
+// ---------- Navegación ----------
+const alturas = {};
+history.scrollRestoration = 'manual';
+const deURL = () => { const h = location.hash.slice(1); return Object.hasOwn(TIT, h) ? h : 'hoy' };
+function muestra(x) { alturas[v] = scrollY; v = x; pinta(); scrollTo(0, alturas[v] ?? 0) }
+function va(x) {
+  // Tocar la pestaña en la que ya estás sube al principio.
+  if (x === v) return scrollTo(0, 0);
+  history.pushState(null, '', '#' + x); muestra(x);
+}
+// En iOS tocar un botón no quita el foco del campo, y sin perderlo la nota escrita no se guardaría.
+function pasa(id) { document.activeElement?.blur(); ficha(id) }
+addEventListener('popstate', () => { if (hoja.open) hoja.close(); if (copia && deURL() !== v) muestra(deURL()) });
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !copia || e.target.matches('input, textarea, select')) return;
+  if (hoja.open) { const b = { ArrowLeft: 'anterior', ArrowRight: 'siguiente' }[e.key]; if (b) hoja.querySelector(`[aria-label="Tarea ${b}"]:enabled`)?.click(); return }
+  const b = $('#nav').children[e.key - 1];
+  if (b) va(b.dataset.v); else if (e.key === 'n') { e.preventDefault(); nueva() }
+});
+
 // ---------- Acciones ----------
 let tAviso;
 function avisa(texto, deshace) {
@@ -342,8 +374,9 @@ document.addEventListener('click', e => {
   if (d.hecha) alterna('hechas', d.hecha, 'Hecha');
   else if (d.fuera) alterna('fuera', d.fuera, 'Descartada');
   else if (d.id) ficha(d.id);
+  else if (d.pasa) pasa(d.pasa);
   else if (d.yt) fichaVideo(d.yt);
-  else if (d.v) { v = d.v; pinta(); scrollTo(0, 0) }
+  else if (d.v) va(d.v);
   else if (d.canal != null) { canal = d.canal; pinta() }
   else if (d.dia) { dia = +d.dia; pinta() }
   else if (d.mes) { const f = new Date(mes * 864e5); dia = mes = Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + +d.mes, 1) / 864e5; pinta() }
@@ -386,5 +419,6 @@ document.addEventListener('toggle', e => { const k = e.target.dataset?.fase; if 
 document.addEventListener('visibilitychange', () => { if (copia && (cola.length || !document.hidden)) sincroniza() });
 addEventListener('online', () => copia && sincroniza());
 
+v = deURL();
 if (cfg && copia) { monta(); pinta(); sincroniza() } else alta();
 }
