@@ -283,6 +283,7 @@ function pinta() {
   $('#corte').textContent = f ? `Datos hasta el ${corta(dn(f))}` : '';
   $('#act').disabled = pidiendo; $('#act span').textContent = pidiendo ? 'Actualizando' : 'Actualizar';
   $('#nav').querySelectorAll('[data-v]').forEach(b => b.dataset.v === (v === 'revisar' ? 'hoy' : v) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('#nav').style.setProperty('--i', PEST.indexOf(v === 'revisar' ? 'hoy' : v));
   const chips = $('.chips')?.scrollLeft;
   $('#vista').innerHTML = VISTAS[v]();
   if (chips) $('.chips')?.scrollTo(chips, 0);
@@ -361,6 +362,7 @@ async function entra() {
 }
 
 // ---------- Navegación ----------
+const PEST = [...$('#nav').querySelectorAll('[data-v]')].map(b => b.dataset.v);
 const alturas = {};
 history.scrollRestoration = 'manual';
 const deURL = () => { const h = location.hash.slice(1); return Object.hasOwn(TIT, h) ? h : 'hoy' };
@@ -370,6 +372,45 @@ function va(x) {
   if (x === v) return scrollTo(0, 0);
   history.pushState(null, '', '#' + x); muestra(x);
 }
+// ---------- Gestos del móvil ----------
+const movil = matchMedia('(max-width:899px)');
+// Sigue el dedo en un eje. Los 10 px de margen distinguen un toque de un arrastre; `suelta` recibe además la velocidad en px/ms.
+function arrastre(el, eje, vale, mueve, suelta) {
+  let p = null, tras = false;
+  el.addEventListener('pointerdown', e => { tras = false; p = movil.matches && e.isPrimary && vale(e) ? { o: e[eje], x: e[eje], t: e.timeStamp, vel: 0, va: false } : null });
+  el.addEventListener('pointermove', e => {
+    if (!p) return;
+    if (!p.va) { if (Math.abs(e[eje] - p.o) < 10) return; p.va = tras = true; el.setPointerCapture(e.pointerId) }
+    const dt = e.timeStamp - p.t;
+    if (dt > 0) { p.vel = (e[eje] - p.x) / dt; p.x = e[eje]; p.t = e.timeStamp }
+    mueve(e[eje], e[eje] - p.o);
+  });
+  const fin = e => {
+    const q = p; p = null;
+    // Parar el dedo antes de soltar no es un lanzamiento.
+    if (q?.va) suelta(q.x, q.x - q.o, e.timeStamp - q.t > 80 ? 0 : q.vel, e.type === 'pointercancel');
+  };
+  el.addEventListener('pointerup', fin); el.addEventListener('pointercancel', fin);
+  // Tras un arrastre corto el navegador aún manda el clic del botón donde empezó.
+  el.addEventListener('click', e => { if (tras) { tras = false; e.stopPropagation(); e.preventDefault() } }, true);
+}
+const nav = $('#nav');
+const enNav = x => { const r = nav.getBoundingClientRect(); return Math.max(0, Math.min(PEST.length - 1, (x - r.left - 4) / ((r.width - 8) / PEST.length) - .5)) };
+arrastre(nav, 'clientX', () => true,
+  x => { nav.classList.add('arrastra'); nav.style.setProperty('--i', enNav(x)) },
+  (x, _, vel, anulado) => {
+    nav.classList.remove('arrastra');
+    const actual = PEST.indexOf(v === 'revisar' ? 'hoy' : v), i = anulado ? actual : Math.round(enNav(x + vel * 60));
+    nav.style.setProperty('--i', i);
+    if (i !== actual) va(PEST[i]);
+  });
+// Solo desde la cabecera: en el resto de la hoja el mismo gesto desplaza el contenido.
+arrastre(hoja, 'clientY', e => e.target.closest('.in>div:first-child'),
+  (_, d) => { hoja.style.transition = 'none'; hoja.style.transform = `translateY(${d > 0 ? d : d / 6}px)` },
+  (_, d, vel, anulado) => {
+    hoja.style.transition = hoja.style.transform = '';
+    if (!anulado && d + vel * 200 > hoja.offsetHeight / 3) hoja.close();
+  });
 // En iOS tocar un botón no quita el foco del campo, y sin perderlo la nota escrita no se guardaría.
 function pasa(id) { document.activeElement?.blur(); ficha(id) }
 addEventListener('popstate', () => { if (hoja.open) hoja.close(); if (copia && deURL() !== v) muestra(deURL()) });

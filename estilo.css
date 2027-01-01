@@ -124,4 +124,42 @@ header{min-height:76px;padding-inline:32px}main{padding:0 32px}header .s{margin-
 nav{inset:0 auto 0 0;width:216px;flex-direction:column;gap:2px;padding:20px 12px;background:none;border:0;border-right:.5px solid var(--div)}
 .ma{display:flex;gap:10px;align-items:center;font-weight:700;padding:0 10px 20px}
 nav button{flex:none;flex-direction:row;justify-content:flex-start;gap:12px;min-height:44px;padding:0 12px;font-size:.9375rem;border-radius:10px}nav [aria-current]{background:var(--card)}nav svg{width:20px;height:20px}}
+/* Cristal del móvil. Solo en lo que flota (cabecera, menú, hoja y aviso): el contenido sigue opaco, porque cristal sobre cristal no se lee.
+   Sin refracción: exige backdrop-filter con un filtro SVG y Safari no lo admite; el borde de luz hace ese papel. */
+@media(max-width:899px){
+:root{--cristal:light-dark(rgba(255,255,255,.74),rgba(44,44,46,.72));--hoja:light-dark(rgba(250,250,252,.86),rgba(28,28,30,.84));--lente:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.15));
+--luz:inset 0 0 0 .5px light-dark(rgba(255,255,255,.7),rgba(255,255,255,.14)),inset 1px 1px 1px light-dark(#FFF,rgba(255,255,255,.3)),inset -1px -1px 1px light-dark(rgba(255,255,255,.8),rgba(255,255,255,.12));
+--sombra:0 0 0 .5px light-dark(rgba(0,0,0,.06),rgba(0,0,0,.4)),0 8px 28px light-dark(rgba(0,0,0,.14),rgba(0,0,0,.5));
+--muelle:.42s cubic-bezier(.22,1,.36,1)}
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+header .ico,header .ac,.red,nav,#aviso{background:var(--cristal);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:var(--luz),var(--sombra)}
+header{background:none;gap:8px}h1{font-size:1.75rem}
+/* Difumina lo que pasa por debajo en vez de cortarlo con una línea. */
+header::before{content:"";position:absolute;inset:0 0 -16px;z-index:-1;pointer-events:none;background:linear-gradient(var(--bg) 35%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);-webkit-mask:linear-gradient(#000 55%,transparent);mask:linear-gradient(#000 55%,transparent)}
+.red{padding:0 14px;border-radius:9999px;color:var(--tx)}
+header .ac{width:44px;padding:0;justify-content:center;border-radius:9999px;color:var(--tx)}header .ac svg{width:20px;height:20px}
+/* Solo icono a la vista, pero el lector de pantalla conserva el texto. */
+header .ac span,.red.mal~.ac span{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+header .ac:disabled svg{animation:gira 1s linear infinite}@keyframes gira{to{transform:rotate(1turn)}}
+.caja{border-radius:26px}.b{border-radius:9999px;padding:0 6px}
+header button,.b{transition:transform var(--muelle)}header button:active{transform:scale(1.08)}
+nav{inset:auto calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));max-width:480px;margin:auto;padding:4px;border:0;border-radius:9999px;touch-action:none;user-select:none;-webkit-user-select:none}
+nav::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/5);border-radius:9999px;background:var(--lente);transform:translateX(calc(var(--i,0)*100%));transition:transform var(--muelle)}
+nav.arrastra::before{transition:none;transform:translateX(calc(var(--i,0)*100%)) scale(1.08,1.12);box-shadow:var(--luz)}
+nav button{position:relative;min-height:54px;color:var(--tx)}nav [aria-current]{color:var(--blue)}
+#aviso{bottom:calc(88px + env(safe-area-inset-bottom))}
+dialog{position:fixed;inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-width:480px;max-height:calc(88dvh - env(safe-area-inset-bottom));margin:0 auto;border-radius:34px;background:var(--hoja);-webkit-backdrop-filter:blur(36px) saturate(180%);backdrop-filter:blur(36px) saturate(180%);box-shadow:var(--luz),var(--sombra);scrollbar-width:none;
+transform:translateY(calc(100% + 60px));transition:transform var(--muelle),display .42s allow-discrete,overlay .42s allow-discrete}
+dialog[open]{animation:none;transform:none}@starting-style{dialog[open]{transform:translateY(calc(100% + 60px))}}
+dialog::backdrop{background:rgba(0,0,0,.28);opacity:0;transition:opacity var(--muelle),display .42s allow-discrete,overlay .42s allow-discrete}
+dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]::backdrop{opacity:0}}
+.in{padding-bottom:24px}.in>div:first-child{position:relative;padding-top:8px;touch-action:none}
+.in>div:first-child::before{content:"";position:absolute;top:-12px;left:50%;width:36px;height:5px;margin-left:-18px;border-radius:9999px;background:var(--linea);opacity:.6}
+.in .ico{background:var(--sbg);margin-left:8px}.k input,.k select,.k textarea{border-color:transparent;background:var(--sbg)}
+}
+@media(max-width:899px) and (prefers-reduced-transparency:reduce),(max-width:899px) and (prefers-contrast:more){
+:root{--cristal:var(--card);--hoja:var(--card)}
+header .ico,header .ac,.red,nav,#aviso,dialog{-webkit-backdrop-filter:none;backdrop-filter:none;outline:1px solid var(--linea)}
+.k input,.k select,.k textarea{border-color:var(--linea)}}
+@media(max-width:899px) and (prefers-reduced-motion:reduce){nav::before,dialog,dialog::backdrop,header button,.b{transition:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
